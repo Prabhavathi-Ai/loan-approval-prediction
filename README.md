@@ -1,3 +1,11 @@
-# Loan Approval Prediction
+## 🚀 Live Demo
 
-A machine learning project that predicts whether a loan application will be approved or rejected using Random Forest Classification.
+**Loan Approval Prediction Dashboard**
+
+Access the deployed application here:
+
+👉 [Open Live Dashboard](https://loan-approval-prediction-1-ak05.onrender.com/)
+
+**Deployment Platform:** Render
+
+**GitHub Repository:** [Loan Approval Prediction](https://github.com/Prabhavathi-Ai/loan-approval-prediction)
