@@ -1,428 +1,891 @@
+
 import streamlit as st
 import pandas as pd
-import joblib
 import numpy as np
+import joblib
 import shap
+
 from pathlib import Path
 
-# ---------------- PAGE CONFIG ----------------
+# =====================================================
+# 1. PAGE CONFIGURATION
+# =====================================================
+
 st.set_page_config(
-    page_title="Loan Approval System",
+    page_title="Loan Intelligence",
     page_icon="🏦",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="collapsed"
 )
 
-# ---------------- DESIGN ----------------
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+MODEL_PATH = BASE_DIR / "models" / "loan_approval_model.pkl"
+
+DATA_PATHS = [
+    BASE_DIR / "data" / "processed" / "loan_approval_cleaned.csv",
+    BASE_DIR / "data" / "raw" / "loan_approval_dataset.csv"
+]
+
+# =====================================================
+# 2. CUSTOM CSS - WHITE AND ORANGE THEME
+# =====================================================
+
 st.markdown("""
 <style>
+
 .stApp {
-    background-color: #F3F6FA;
+    background-color: #FFFFFF;
+    color: #242424;
 }
-h1, h2, h3, p, label {
-    color: #101D35;
+
+header[data-testid="stHeader"] {
+    background-color: #FFFFFF;
 }
+
+.block-container {
+    padding-top: 2rem;
+    padding-bottom: 3rem;
+    max-width: 1400px;
+}
+
+h1, h2, h3 {
+    color: #242424;
+    font-weight: 650;
+}
+
+p, label {
+    color: #454545;
+}
+
+.stButton > button {
+    background-color: #F28C28;
+    color: #FFFFFF;
+    border: none;
+    border-radius: 9px;
+    min-height: 43px;
+    font-weight: 600;
+}
+
+.stButton > button:hover {
+    background-color: #DB7515;
+    color: #FFFFFF;
+}
+
+.stButton > button:focus {
+    color: #FFFFFF;
+    border: 1px solid #F28C28;
+}
+
 div[data-testid="stMetric"] {
-    background: white;
-    border: 1px solid #DCE3ED;
+    background: #F8F9FB;
+    border: 1px solid #EAEAEA;
     padding: 18px;
     border-radius: 12px;
 }
-.stButton button, .stFormSubmitButton button {
-    background-color: #2878D0;
-    color: white;
-    border-radius: 8px;
+
+div[data-testid="stMetricValue"] {
+    color: #242424;
 }
+
+div[data-testid="stTabs"] button[aria-selected="true"] {
+    color: #F28C28;
+    border-bottom: 3px solid #F28C28;
+}
+
+div[data-testid="stTabs"] button {
+    font-weight: 600;
+}
+
+div[data-testid="stVerticalBlockBorderWrapper"] {
+    border-radius: 12px;
+}
+
+input, textarea {
+    border-radius: 8px !important;
+}
+
+.orange-label {
+    color: #F28C28;
+    font-weight: 600;
+}
+
+.small-caption {
+    color: #777777;
+    font-size: 13px;
+}
+
 </style>
 """, unsafe_allow_html=True)
 
-# ---------------- LOAD MODEL ----------------
+
+# =====================================================
+# 3. LOAD MODEL AND DATASET
+# =====================================================
+
 @st.cache_resource
 def load_model():
-    model_path = (
-        Path(__file__).resolve().parent.parent
-        / "models"
-        / "loan_approval_model.pkl"
+
+    artifact = joblib.load(MODEL_PATH)
+
+    model = artifact["model"]
+    feature_names = artifact["feature_names"]
+
+    return model, feature_names
+
+
+@st.cache_data
+def load_dataset():
+
+    for path in DATA_PATHS:
+
+        if path.exists():
+
+            df = pd.read_csv(path)
+
+            df.columns = df.columns.str.strip()
+
+            if "loan_id" not in df.columns:
+                raise ValueError("Dataset must contain loan_id.")
+
+            df["loan_id"] = df["loan_id"].apply(
+                lambda x: str(int(float(x)))
+                if pd.notna(x) and str(x).replace(".", "", 1).isdigit()
+                else str(x).strip()
+            )
+
+            for col in ["education", "self_employed", "loan_status"]:
+                if col in df.columns:
+                    df[col] = df[col].astype(str).str.strip()
+
+            return df
+
+    raise FileNotFoundError(
+        "Dataset not found. Upload the cleaned CSV to data/processed/."
     )
 
-    artifact = joblib.load(model_path)
 
-    return artifact["model"], artifact["feature_names"]
+model = None
+feature_names = None
+dataset = None
 
 try:
     model, feature_names = load_model()
-    model_loaded = True
+    dataset = load_dataset()
+    app_ready = True
+
 except Exception as e:
-    model_loaded = False
-    st.error("Model could not be loaded. Check models/loan_approval_model.pkl.")
-    st.exception(e)
+    app_ready = False
 
-# ---------------- HEADER ----------------
-st.title("🏦 Loan Approval Prediction")
-st.caption("AI-powered loan application assessment system")
-st.divider()
-
-# ---------------- NAVIGATION ----------------
-overview, individual, bulk, insights = st.tabs([
-    "📊 Overview",
-    "👤 Individual Prediction",
-    "📁 Bulk Testing",
-    "🧠 AI Model Insights"
-])
-
-# ==================================================
-# OVERVIEW
-# ==================================================
-with overview:
-    st.header("Dashboard Overview")
-
-    c1, c2, c3, c4 = st.columns(4)
-
-    c1.metric("Total Applications", "4,269")
-    c2.metric("Approved", "2,656", "62.17%")
-    c3.metric("Rejected", "1,613", "37.83%")
-    c4.metric("Model Accuracy", "98.36%")
-
-    st.subheader("Application Distribution")
-
-    chart_data = pd.DataFrame({
-        "Status": ["Approved", "Rejected"],
-        "Applications": [2656, 1613]
-    })
-
-    st.bar_chart(
-        chart_data.set_index("Status"),
-        color="#2878D0"
+    st.error(
+        "The model or dataset could not be loaded. "
+        "Please check the repository files and dependency versions."
     )
 
-    with st.container(border=True):
-        st.subheader("About This System")
-        st.write(
-            "This application uses a Random Forest machine learning "
-            "model to assess loan applications using applicant "
-            "financial and personal information."
-        )
-        st.info(
-            "The statistics above describe the original dataset, "
-            "not live daily application activity."
-        )
+    st.code(str(e))
 
-# ==================================================
-# INDIVIDUAL PREDICTION
-# ==================================================
-with individual:
 
-    st.header("Individual Loan Prediction")
-    st.write("Enter the applicant's information to assess the application.")
+# =====================================================
+# 4. HELPER FUNCTIONS
+# =====================================================
 
-    with st.form("loan_prediction_form"):
+def prepare_features(raw_data):
 
-        st.subheader("1. Applicant Information")
+    data = raw_data.copy()
 
-        col1, col2 = st.columns(2)
+    data.columns = data.columns.str.strip()
 
-        with col1:
-            loan_id = st.text_input(
-                "Loan Application ID",
-                placeholder="Example: LA10001"
-            )
+    data = data.drop(
+        columns=["loan_id", "loan_status"],
+        errors="ignore"
+    )
 
-            dependents = st.number_input(
-                "Number of Dependents",
-                min_value=0,
-                max_value=10,
-                value=2
-            )
+    for col in ["education", "self_employed"]:
+        if col in data.columns:
+            data[col] = data[col].astype(str).str.strip()
 
-            education = st.selectbox(
-                "Education",
-                ["Graduate", "Not Graduate"]
-            )
+    encoded = pd.get_dummies(
+        data,
+        columns=["education", "self_employed"],
+        drop_first=True,
+        dtype=int
+    )
 
-            self_employed = st.selectbox(
-                "Self Employed",
-                ["No", "Yes"]
-            )
+    encoded = encoded.reindex(
+        columns=feature_names,
+        fill_value=0
+    )
 
-        with col2:
-            income = st.number_input(
-                "Annual Income (₹)",
-                min_value=0,
-                value=5000000,
-                step=100000
-            )
+    return encoded
 
-            loan_amount = st.number_input(
-                "Loan Amount (₹)",
-                min_value=0,
-                value=2000000,
-                step=100000
-            )
 
-            loan_term = st.number_input(
-                "Loan Term (Years)",
-                min_value=1,
-                max_value=30,
-                value=10
-            )
+def get_prediction(raw_data):
 
-            cibil_score = st.number_input(
-                "CIBIL Score",
-                min_value=300,
-                max_value=900,
-                value=750
-            )
+    prepared = prepare_features(raw_data)
 
-        st.divider()
-        st.subheader("2. Asset Information")
+    prediction = int(model.predict(prepared)[0])
 
-        col3, col4 = st.columns(2)
+    probabilities = model.predict_proba(prepared)[0]
 
-        with col3:
-            residential_assets = st.number_input(
-                "Residential Assets (₹)",
-                min_value=0,
-                value=5000000,
-                step=100000
-            )
+    class_index = list(model.classes_).index(prediction)
 
-            commercial_assets = st.number_input(
-                "Commercial Assets (₹)",
-                min_value=0,
-                value=2000000,
-                step=100000
-            )
+    confidence = probabilities[class_index] * 100
 
-        with col4:
-            luxury_assets = st.number_input(
-                "Luxury Assets (₹)",
-                min_value=0,
-                value=1000000,
-                step=100000
-            )
+    return prediction, confidence, prepared
 
-            bank_assets = st.number_input(
-                "Bank Assets (₹)",
-                min_value=0,
-                value=1500000,
-                step=100000
-            )
 
-        st.divider()
+def get_rationale(prepared, prediction):
 
-        submitted = st.form_submit_button(
-            "🔍 Predict Loan Status",
-            use_container_width=True
-        )
+    explainer = shap.TreeExplainer(model)
 
-    # ---------------- PREDICTION ----------------
-    if submitted:
+    shap_values = explainer.shap_values(prepared)
 
-        if not model_loaded:
-            st.error("The model is unavailable. Please check the model file.")
+    class_index = list(model.classes_).index(prediction)
 
-        elif not loan_id.strip():
-            st.warning("Please enter a Loan Application ID.")
+    if isinstance(shap_values, list):
+
+        contributions = np.asarray(
+            shap_values[class_index]
+        )[0]
+
+    else:
+
+        contributions = np.asarray(shap_values)
+
+        if contributions.ndim == 3:
+            contributions = contributions[0, :, class_index]
+
+        elif contributions.ndim == 2:
+            contributions = contributions[0]
+
+    # Convert contribution direction to the predicted class.
+    # Positive means support for the predicted class.
+    if prediction == 0:
+        contributions = -contributions
+
+    labels = {
+        "no_of_dependents": "Number of Dependents",
+        "income_annum": "Annual Income",
+        "loan_amount": "Loan Amount",
+        "loan_term": "Loan Term",
+        "cibil_score": "CIBIL Score",
+        "residential_assets_value": "Residential Assets",
+        "commercial_assets_value": "Commercial Assets",
+        "luxury_assets_value": "Luxury Assets",
+        "bank_asset_value": "Bank Assets",
+        "education_Not Graduate": "Education",
+        "self_employed_Yes": "Self Employment"
+    }
+
+    result = pd.DataFrame({
+        "Feature": [
+            labels.get(name, name.replace("_", " ").title())
+            for name in feature_names
+        ],
+        "Contribution": contributions
+    })
+
+    result = result.reindex(
+        result["Contribution"].abs().sort_values(
+            ascending=False
+        ).index
+    )
+
+    return result.head(3)
+
+
+def display_applicant(record):
+
+    details = [
+        ("Dependents", "no_of_dependents", "number"),
+        ("Education", "education", "text"),
+        ("Employment", "self_employed", "text"),
+        ("Annual Income", "income_annum", "money"),
+        ("Loan Amount", "loan_amount", "money"),
+        ("Loan Term", "loan_term", "years"),
+        ("CIBIL Score", "cibil_score", "number"),
+        ("Residential Assets", "residential_assets_value", "money"),
+        ("Commercial Assets", "commercial_assets_value", "money"),
+        ("Luxury Assets", "luxury_assets_value", "money"),
+        ("Bank Assets", "bank_asset_value", "money")
+    ]
+
+    columns = st.columns(3)
+
+    for index, (label, key, value_type) in enumerate(details):
+
+        value = record[key]
+
+        if value_type == "money":
+            display_value = f"₹{float(value):,.0f}"
+
+        elif value_type == "years":
+            display_value = f"{value} years"
 
         else:
+            display_value = str(value)
 
-            # Prepare applicant input
-            applicant = pd.DataFrame([{
-                "no_of_dependents": dependents,
-                "education": education,
-                "self_employed": self_employed,
-                "income_annum": income,
-                "loan_amount": loan_amount,
-                "loan_term": loan_term,
-                "cibil_score": cibil_score,
-                "residential_assets_value": residential_assets,
-                "commercial_assets_value": commercial_assets,
-                "luxury_assets_value": luxury_assets,
-                "bank_asset_value": bank_assets
-            }])
-
-            # Apply the same encoding used during training
-            applicant_encoded = pd.get_dummies(
-                applicant,
-                columns=["education", "self_employed"],
-                drop_first=True,
-                dtype=int
-            )
-
-            # Match the exact model training feature order
-            applicant_encoded = applicant_encoded.reindex(
-                columns=feature_names,
-                fill_value=0
-            )
-
-            prediction = int(model.predict(applicant_encoded)[0])
-
-            probability_values = model.predict_proba(
-                applicant_encoded
-            )[0]
-
-            predicted_class_index = list(model.classes_).index(prediction)
-            confidence = probability_values[predicted_class_index] * 100
-
-            status = "APPROVED" if prediction == 1 else "REJECTED"
-
-            st.divider()
-            st.header("3. Prediction Result")
+        with columns[index % 3]:
 
             with st.container(border=True):
 
-                st.write(f"**Loan Application ID:** {loan_id}")
+                st.caption(label)
 
-                if prediction == 1:
-                    st.success(f"### {status}")
-                else:
-                    st.error(f"### {status}")
+                st.markdown(f"### {display_value}")
+
+
+def display_prediction(prediction, confidence, prepared):
+
+    st.subheader("AI Prediction")
+
+    with st.container(border=True):
+
+        col1, col2 = st.columns([2, 1])
+
+        with col1:
+
+            if prediction == 1:
+                st.success("## APPROVED")
+                st.caption("The model predicts approval.")
+
+            else:
+                st.error("## REJECTED")
+                st.caption("The model predicts rejection.")
+
+        with col2:
+
+            st.metric(
+                "Model Confidence",
+                f"{confidence:.2f}%"
+            )
+
+    st.subheader("Prediction Rationale")
+
+    try:
+
+        rationale = get_rationale(prepared, prediction)
+
+        for _, row in rationale.iterrows():
+
+            with st.container(border=True):
+
+                col1, col2 = st.columns([2, 1])
+
+                with col1:
+                    st.markdown(f"**{row['Feature']}**")
+
+                with col2:
+
+                    if row["Contribution"] > 0:
+                        st.success("Supports prediction")
+
+                    else:
+                        st.warning("Opposes prediction")
+
+        st.caption(
+            "These are the three strongest SHAP factors for this "
+            "prediction. They explain model behaviour, not causation."
+        )
+
+    except Exception:
+
+        st.warning(
+            "The prediction is available, but its SHAP explanation "
+            "could not be calculated."
+        )
+
+    st.info(
+        "This is an AI-generated assessment, not an official bank decision."
+    )
+
+
+# =====================================================
+# 5. HEADER
+# =====================================================
+
+st.markdown(
+    "<p class='orange-label'>LOAN MANAGEMENT PLATFORM</p>",
+    unsafe_allow_html=True
+)
+
+col1, col2 = st.columns([4, 1])
+
+with col1:
+    st.title("Loan Intelligence")
+    st.caption(
+        "Smart loan application assessment powered by machine learning."
+    )
+
+with col2:
+    st.markdown("### 🏦")
+
+st.divider()
+
+
+# =====================================================
+# 6. NAVIGATION
+# =====================================================
+
+overview, individual, bulk, insights = st.tabs([
+    "📊 Overview",
+    "🔍 Application Lookup",
+    "📁 Bulk Testing",
+    "🧠 AI Insights"
+])
+
+
+# =====================================================
+# 7. OVERVIEW
+# =====================================================
+
+with overview:
+
+    st.title("Dashboard Overview")
+
+    if app_ready:
+
+        total = len(dataset)
+
+        approved = (
+            dataset["loan_status"].str.casefold() == "approved"
+        ).sum()
+
+        rejected = (
+            dataset["loan_status"].str.casefold() == "rejected"
+        ).sum()
+
+        col1, col2, col3, col4 = st.columns(4)
+
+        col1.metric("Total Applications", f"{total:,}")
+        col2.metric("Approved", f"{approved:,}")
+        col3.metric("Rejected", f"{rejected:,}")
+        col4.metric("Model Accuracy", "98.36%")
+
+        st.divider()
+
+        left, right = st.columns(2)
+
+        with left:
+
+            with st.container(border=True):
+
+                st.subheader("Application Distribution")
+
+                chart = pd.DataFrame({
+                    "Status": ["Approved", "Rejected"],
+                    "Applications": [approved, rejected]
+                })
+
+                st.bar_chart(
+                    chart.set_index("Status"),
+                    color="#F28C28"
+                )
+
+        with right:
+
+            with st.container(border=True):
+
+                st.subheader("Application Summary")
+
+                st.write("**Approval Rate**")
+
+                approval_rate = (
+                    approved / total * 100 if total else 0
+                )
 
                 st.metric(
-                    "Model Confidence",
-                    f"{confidence:.2f}%"
+                    "Approved Applications",
+                    f"{approval_rate:.2f}%"
                 )
+
+                st.write("**Rejection Rate**")
+
+                rejection_rate = (
+                    rejected / total * 100 if total else 0
+                )
+
+                st.metric(
+                    "Rejected Applications",
+                    f"{rejection_rate:.2f}%"
+                )
+
+        st.divider()
+
+        st.subheader("Recent Applications")
+
+        recent = dataset.tail(10).copy()
+
+        display_columns = [
+            col for col in [
+                "loan_id",
+                "no_of_dependents",
+                "education",
+                "income_annum",
+                "loan_amount",
+                "loan_status"
+            ]
+            if col in recent.columns
+        ]
+
+        st.dataframe(
+            recent[display_columns].sort_index(ascending=False),
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.caption(
+            "Statistics are based on the historical dataset, "
+            "not live daily application activity."
+        )
+
+    else:
+
+        st.warning("Dashboard data is unavailable.")
+
+
+# =====================================================
+# 8. INDIVIDUAL APPLICATION LOOKUP
+# =====================================================
+
+with individual:
+
+    st.title("Application Lookup")
+
+    st.caption(
+        "Enter an existing Loan Application ID to retrieve "
+        "applicant information and generate an AI assessment."
+    )
+
+    if app_ready:
+
+        with st.container(border=True):
+
+            st.subheader("Find Application")
+
+            col1, col2 = st.columns([3, 1])
+
+            with col1:
+
+                loan_id = st.text_input(
+                    "Loan Application ID",
+                    placeholder="Enter Loan ID...",
+                    key="lookup_id"
+                )
+
+            with col2:
+
+                st.write("")
+
+                search_clicked = st.button(
+                    "🔍 Search Application",
+                    use_container_width=True
+                )
+
+        if search_clicked:
+
+            if not loan_id.strip():
+
+                st.warning("Please enter a Loan Application ID.")
+
+                st.session_state.pop("selected_applicant", None)
+
+            else:
+
+                search_value = loan_id.strip()
+
+                matched = dataset[
+                    dataset["loan_id"].str.casefold()
+                    == search_value.casefold()
+                ]
+
+                if matched.empty:
+
+                    st.error(
+                        "No application found with this Loan ID."
+                    )
+
+                    st.session_state.pop(
+                        "selected_applicant", None
+                    )
+
+                else:
+
+                    st.session_state.selected_applicant = (
+                        matched.iloc[[0]].copy()
+                    )
+
+        if "selected_applicant" in st.session_state:
+
+            applicant = st.session_state.selected_applicant
+
+            st.divider()
+
+            st.subheader("Applicant Profile")
+
+            st.markdown(
+                f"**Application ID:** {applicant.iloc[0]['loan_id']}"
+            )
+
+            st.success("Application record retrieved successfully.")
+
+            display_applicant(applicant.iloc[0])
+
+            st.divider()
+
+            try:
+
+                prediction, confidence, prepared = get_prediction(
+                    applicant
+                )
+
+                display_prediction(
+                    prediction,
+                    confidence,
+                    prepared
+                )
+
+            except Exception as e:
+
+                st.error("Prediction could not be generated.")
+
+                st.caption(str(e))
+
+            # Show original dataset outcome separately
+            if "loan_status" in applicant.columns:
+
+                st.divider()
 
                 st.caption(
-                    "Confidence is the model's estimated probability "
-                    "for its predicted class, not a guarantee of approval."
+                    "Original recorded dataset outcome: "
+                    + str(applicant.iloc[0]["loan_status"])
                 )
 
-            # Applicant summary
-            st.subheader("Applicant Details")
+    else:
 
-            summary = pd.DataFrame({
-                "Information": [
-                    "Dependents",
-                    "Education",
-                    "Self Employed",
-                    "Annual Income",
-                    "Loan Amount",
-                    "Loan Term",
-                    "CIBIL Score"
-                ],
-                "Value": [
-                    dependents,
-                    education,
-                    self_employed,
-                    f"₹{income:,.0f}",
-                    f"₹{loan_amount:,.0f}",
-                    f"{loan_term} years",
-                    cibil_score
+        st.warning("Model and dataset must be loaded first.")
+
+
+# =====================================================
+# 9. BULK DATASET TESTING
+# =====================================================
+
+with bulk:
+
+    st.title("Bulk Dataset Testing")
+
+    st.caption(
+        "Upload a CSV file to generate predictions for multiple applications."
+    )
+
+    if app_ready:
+
+        uploaded_file = st.file_uploader(
+            "Upload application CSV",
+            type=["csv"]
+        )
+
+        if uploaded_file is not None:
+
+            try:
+
+                bulk_data = pd.read_csv(uploaded_file)
+
+                bulk_data.columns = bulk_data.columns.str.strip()
+
+                required_columns = [
+                    "no_of_dependents",
+                    "education",
+                    "self_employed",
+                    "income_annum",
+                    "loan_amount",
+                    "loan_term",
+                    "cibil_score",
+                    "residential_assets_value",
+                    "commercial_assets_value",
+                    "luxury_assets_value",
+                    "bank_asset_value"
                 ]
-            })
+
+                missing = [
+                    col for col in required_columns
+                    if col not in bulk_data.columns
+                ]
+
+                if missing:
+
+                    st.error(
+                        "Missing required columns: "
+                        + ", ".join(missing)
+                    )
+
+                else:
+
+                    if st.button(
+                        "Generate Bulk Predictions",
+                        use_container_width=True
+                    ):
+
+                        prepared = prepare_features(bulk_data)
+
+                        predictions = model.predict(prepared)
+
+                        probabilities = model.predict_proba(prepared)
+
+                        classes = list(model.classes_)
+
+                        results = bulk_data.copy()
+
+                        results["Predicted Status"] = [
+                            "APPROVED" if int(p) == 1 else "REJECTED"
+                            for p in predictions
+                        ]
+
+                        results["Confidence"] = [
+                            round(
+                                probabilities[i][
+                                    classes.index(predictions[i])
+                                ] * 100,
+                                2
+                            )
+                            for i in range(len(predictions))
+                        ]
+
+                        st.session_state.bulk_results = results
+
+                        st.success(
+                            f"Successfully processed {len(results)} applications."
+                        )
+
+            except Exception as e:
+
+                st.error("Unable to process the uploaded CSV.")
+
+                st.caption(str(e))
+
+        if "bulk_results" in st.session_state:
+
+            results = st.session_state.bulk_results
+
+            st.subheader("Prediction Results")
+
+            approved_count = (
+                results["Predicted Status"] == "APPROVED"
+            ).sum()
+
+            rejected_count = (
+                results["Predicted Status"] == "REJECTED"
+            ).sum()
+
+            col1, col2, col3 = st.columns(3)
+
+            col1.metric("Total Tested", len(results))
+            col2.metric("Predicted Approved", approved_count)
+            col3.metric("Predicted Rejected", rejected_count)
+
+            display_cols = [
+                col for col in [
+                    "loan_id",
+                    "Predicted Status",
+                    "Confidence"
+                ]
+                if col in results.columns
+            ]
 
             st.dataframe(
-                summary,
+                results[display_cols],
                 use_container_width=True,
                 hide_index=True
             )
 
-            # SHAP explanation
-            st.subheader("4. Prediction Rationale")
+            csv_data = results.to_csv(index=False).encode("utf-8")
 
-            try:
-                explainer = shap.TreeExplainer(model)
-                shap_values = explainer.shap_values(applicant_encoded)
-
-                if isinstance(shap_values, list):
-                    contributions = np.asarray(
-                        shap_values[predicted_class_index]
-                    )[0]
-
-                else:
-                    contributions = np.asarray(shap_values)
-
-                    if contributions.ndim == 3:
-                        contributions = contributions[
-                            0, :, predicted_class_index
-                        ]
-                    elif contributions.ndim == 2:
-                        contributions = contributions[0]
-
-                feature_labels = {
-                    "no_of_dependents": "Number of Dependents",
-                    "income_annum": "Annual Income",
-                    "loan_amount": "Loan Amount",
-                    "loan_term": "Loan Term",
-                    "cibil_score": "CIBIL Score",
-                    "residential_assets_value": "Residential Assets",
-                    "commercial_assets_value": "Commercial Assets",
-                    "luxury_assets_value": "Luxury Assets",
-                    "bank_asset_value": "Bank Assets",
-                    "education_Not Graduate": "Education",
-                    "self_employed_Yes": "Self Employment"
-                }
-
-                explanation = pd.DataFrame({
-                    "Feature": [
-                        feature_labels.get(name, name)
-                        for name in feature_names
-                    ],
-                    "Contribution": contributions
-                })
-
-                explanation["Impact"] = explanation[
-                    "Contribution"
-                ].apply(
-                    lambda x: (
-                        "Supports prediction"
-                        if x > 0 else "Opposes prediction"
-                    )
-                )
-
-                top_three = explanation.reindex(
-                    explanation["Contribution"].abs().sort_values(
-                        ascending=False
-                    ).index
-                ).head(3)
-
-                for _, item in top_three.iterrows():
-
-                    direction = item["Impact"]
-
-                    st.markdown(
-                        f"**{item['Feature']}** — {direction}"
-                    )
-
-                st.caption(
-                    "These are the three strongest SHAP factors for "
-                    "this prediction. They explain model behaviour, "
-                    "not necessarily cause-and-effect relationships."
-                )
-
-            except Exception:
-                st.warning(
-                    "The prediction was generated, but the local "
-                    "SHAP explanation could not be calculated. "
-                    "No explanation has been fabricated."
-                )
-
-            st.info(
-                "This is an AI-generated assessment for demonstration "
-                "purposes. It is not an official bank sanction or rejection."
+            st.download_button(
+                "Download Prediction Results",
+                data=csv_data,
+                file_name="loan_prediction_results.csv",
+                mime="text/csv"
             )
 
-# ==================================================
-# BULK TESTING
-# ==================================================
-with bulk:
-    st.header("Bulk Dataset Testing")
-    st.info("CSV upload and multiple application predictions will be added next.")
+    else:
 
-# ==================================================
-# AI MODEL INSIGHTS
-# ==================================================
+        st.warning("Model and dataset must be loaded first.")
+
+
+# =====================================================
+# 10. AI MODEL INSIGHTS
+# =====================================================
+
 with insights:
-    st.header("AI Model Insights")
 
-    st.metric("Model Accuracy", "98.36%")
+    st.title("AI Model Insights")
 
-    st.write("**Algorithm:** Random Forest Classifier")
-    st.write("**Number of Estimators:** 100")
-    st.write("**Training Samples:** 3,415")
-    st.write("**Testing Samples:** 854")
+    if app_ready:
 
-    st.info(
-        "Model evaluation charts and feature importance "
-        "visualizations will be added in the next stage."
-    )
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric("Algorithm", "Random Forest")
+        col2.metric("Model Accuracy", "98.36%")
+        col3.metric("Decision Trees", "100")
+
+        st.divider()
+
+        st.subheader("Model Information")
+
+        with st.container(border=True):
+
+            st.write("**Algorithm:** Random Forest Classifier")
+            st.write("**Training Samples:** 3,415")
+            st.write("**Testing Samples:** 854")
+            st.write("**Input Features:** 11")
+            st.write("**Number of Estimators:** 100")
+
+        st.divider()
+
+        st.subheader("Feature Importance")
+
+        importance = pd.DataFrame({
+            "Feature": feature_names,
+            "Importance": model.feature_importances_
+        })
+
+        importance = importance.sort_values(
+            "Importance",
+            ascending=False
+        )
+
+        importance["Feature"] = importance["Feature"].str.replace(
+            "_", " ", regex=False
+        ).str.title()
+
+        st.bar_chart(
+            importance.set_index("Feature"),
+            color="#F28C28"
+        )
+
+        st.caption(
+            "Feature importance indicates how much features "
+            "contributed to the Random Forest model's decisions overall. "
+            "It does not establish causation."
+        )
+
+    else:
+
+        st.warning("Model insights are unavailable.")
+
+
+# =====================================================
+# 11. FOOTER
+# =====================================================
+
+st.divider()
+
+st.markdown(
+    """
+    <div style="text-align:center; color:#888888; padding:10px;">
+        Loan Intelligence Platform | Random Forest Machine Learning
+        <br>
+        AI-generated predictions are for assessment purposes only.
+    </div>
+    """,
+    unsafe_allow_html=True
+)
