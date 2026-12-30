@@ -1,49 +1,71 @@
-
 import streamlit as st
 import pandas as pd
-import joblib
-import os
 
-# Page configuration
 st.set_page_config(
-    page_title="Loan Approval Prediction",
+    page_title="Loan Approval System",
     page_icon="🏦",
     layout="wide"
 )
 
-# Dashboard heading
-st.title("🏦 Loan Approval Prediction System")
-st.caption("AI-powered loan application assessment")
+# Theme styling
+st.markdown("""
+<style>
+.stApp {
+    background-color: #F3F6FA;
+}
+h1, h2, h3, p, label {
+    color: #101D35;
+}
+div[data-testid="stMetric"] {
+    background: white;
+    border: 1px solid #DCE3ED;
+    padding: 20px;
+    border-radius: 12px;
+}
+.stButton button {
+    background-color: #2878D0;
+    color: white;
+    border-radius: 8px;
+}
+</style>
+""", unsafe_allow_html=True)
+
+st.title("🏦 Loan Approval Prediction")
+st.caption("AI-powered loan application assessment system")
 st.divider()
 
-# Navigation
-st.sidebar.title("Navigation")
+# Horizontal navigation
+overview, individual, bulk, insights = st.tabs([
+    "📊 Overview",
+    "👤 Individual Prediction",
+    "📁 Bulk Testing",
+    "🧠 AI Model Insights"
+])
 
-page = st.sidebar.radio(
-    "Select Page",
-    [
-        "Overview",
-        "Individual Prediction",
-        "Bulk Dataset Testing",
-        "AI Model Insights"
-    ]
-)
-
-if page == "Overview":
-
+# OVERVIEW
+with overview:
     st.header("Dashboard Overview")
+    st.write("Loan application dataset summary")
 
-    # Historical dataset statistics
-    col1, col2, col3, col4 = st.columns(4)
+    c1, c2, c3, c4 = st.columns(4)
 
-    col1.metric("Total Applications", "4,269")
-    col2.metric("Approved", "2,656")
-    col3.metric("Rejected", "1,613")
-    col4.metric("Model Accuracy", "98.36%")
+    with c1:
+        with st.container(border=True):
+            st.metric("Total Applications", "4,269")
 
-    st.divider()
+    with c2:
+        with st.container(border=True):
+            st.metric("Approved", "2,656", "62.17%")
 
-    st.subheader("Application Summary")
+    with c3:
+        with st.container(border=True):
+            st.metric("Rejected", "1,613", "37.83%")
+
+    with c4:
+        with st.container(border=True):
+            st.metric("Model Accuracy", "98.36%")
+
+    st.subheader("Application Distribution")
 
     chart_data = pd.DataFrame({
         "Status": ["Approved", "Rejected"],
@@ -51,22 +73,32 @@ if page == "Overview":
     })
 
     st.bar_chart(
-        chart_data.set_index("Status")
+        chart_data.set_index("Status"),
+        color="#2878D0"
     )
 
-    st.info(
-        "The figures above represent the historical training dataset. "
-        "Today's new predictions will be tracked separately."
-    )
+    with st.container(border=True):
+        st.subheader("About This Dashboard")
+        st.write(
+            "This system uses a Random Forest machine learning model "
+            "to assess loan applications based on applicant information."
+        )
+        st.info(
+            "These statistics describe the original dataset, "
+            "not live daily application activity."
+        )
 
-elif page == "Individual Prediction":
+# INDIVIDUAL PREDICTION
+with individual:
     st.header("Individual Loan Prediction")
-    st.info("Loan application form will appear here.")
+    st.info("Individual applicant prediction form will be added next.")
 
-elif page == "Bulk Dataset Testing":
+# BULK TESTING
+with bulk:
     st.header("Bulk Dataset Testing")
-    st.info("Dataset upload and testing will appear here.")
+    st.info("Upload a CSV file to test multiple loan applications.")
 
-elif page == "AI Model Insights":
+# AI INSIGHTS
+with insights:
     st.header("AI Model Insights")
-    st.info("Model visualizations will appear here.")
+    st.info("Model evaluation and feature importance visualizations will be added here.")
