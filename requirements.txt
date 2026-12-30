@@ -1,9 +1,8 @@
-
 streamlit
-pandas
-numpy
-scikit-learn
-joblib
+numpy==2.4.6
+pandas==2.2.3
+scikit-learn==1.6.1
+joblib==1.6.0
 matplotlib
 seaborn
-shap
+shap==0.54.1
